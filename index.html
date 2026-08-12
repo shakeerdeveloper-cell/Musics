@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamLite - Web Player</title>
+    <style>
+        /* Modern Dark Theme */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121212;
+            color: #ffffff;
+            margin: 0;
+            padding: 0;
+            padding-bottom: 100px; /* Space for the fixed player */
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 20px;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        /* Search Bar */
+        .search-wrapper {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 40px;
+        }
+
+        input {
+            flex: 1;
+            padding: 15px 20px;
+            border-radius: 30px;
+            border: none;
+            background-color: #2a2a2a;
+            color: white;
+            font-size: 16px;
+            outline: none;
+        }
+
+        input:focus {
+            box-shadow: 0 0 0 2px #1db954;
+        }
+
+        button {
+            padding: 15px 30px;
+            border-radius: 30px;
+            border: none;
+            background-color: #1db954;
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #1ed760;
+            transform: scale(1.02);
+        }
+
+        /* Track Grid */
+        #results {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .card {
+            background-color: #181818;
+            padding: 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        .card:hover {
+            background-color: #282828;
+        }
+
+        .card img {
+            width: 100%;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+
+        .card .title {
+            font-weight: 600;
+            font-size: 16px;
+            margin: 0 0 5px 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .card .artist {
+            color: #b3b3b3;
+            font-size: 14px;
+            margin: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Bottom Audio Player */
+        .player-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background-color: #181818;
+            border-top: 1px solid #282828;
+            padding: 15px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            box-shadow: 0 -4px 10px rgba(0,0,0,0.5);
+        }
+
+        .now-playing {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            min-width: 250px;
+            max-width: 300px;
+        }
+
+        .now-playing img {
+            width: 56px;
+            height: 56px;
+            border-radius: 4px;
+            display: none; /* Hidden until a song plays */
+        }
+
+        .now-playing-info {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .now-playing-title {
+            font-weight: 600;
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .now-playing-artist {
+            color: #b3b3b3;
+            font-size: 12px;
+        }
+
+        audio {
+            flex: 1;
+            max-width: 600px;
+            height: 40px;
+        }
+
+        audio::-webkit-media-controls-panel {
+            background-color: #2a2a2a;
+        }
+        audio::-webkit-media-controls-current-time-display,
+        audio::-webkit-media-controls-time-remaining-display {
+            color: white;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>🎵 StreamLite</h1>
+        
+        <div class="search-wrapper">
+            <input type="text" id="searchInput" placeholder="Search for a song title..." onkeypress="handleKeyPress(event)">
+            <button onclick="searchMusic()">Search</button>
+        </div>
+
+        <div id="results">
+            <!-- Search results will appear here -->
+        </div>
+    </div>
+
+    <!-- Persistent Bottom Player -->
+    <div class="player-bar">
+        <div class="now-playing">
+            <img id="npImage" src="" alt="Album Art">
+            <div class="now-playing-info">
+                <div class="now-playing-title" id="npTitle">No track selected</div>
+                <div class="now-playing-artist" id="npArtist">Search to play music</div>
+            </div>
+        </div>
+        
+        <audio id="audioPlayer" controls>
+            Your browser does not support the audio element.
+        </audio>
+    </div>
+
+    <script>
+        // Trigger search when the user presses "Enter"
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                searchMusic();
+            }
+        }
+
+        // Fetch data from the iTunes API
+        async function searchMusic() {
+            const query = document.getElementById('searchInput').value;
+            const resultsDiv = document.getElementById('results');
+            
+            if (!query) return;
+
+            // Clear previous results and show loading text
+            resultsDiv.innerHTML = '<p>Searching for the newest releases...</p>';
+
+            try {
+                // ALGORITHM CHANGE 1: 
+                // Added `attribute=songTerm` to only search song titles.
+                // Increased `limit=50` to get a larger pool of songs to sort through.
+                const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&attribute=songTerm&limit=50`;
+                const response = await fetch(url);
+                const data = await response.json();
+
+                if (data.results.length === 0) {
+                    resultsDiv.innerHTML = '<p>No songs found. Try another search.</p>';
+                    return;
+                }
+
+                // ALGORITHM CHANGE 2: 
+                // Sort the array of songs by their release date (Newest to Oldest)
+                const sortedResults = data.results.sort((a, b) => {
+                    return new Date(b.releaseDate) - new Date(a.releaseDate);
+                });
+
+                // Slice the array to only keep the 12 most recent ones
+                const newestResults = sortedResults.slice(0, 12);
+
+                resultsDiv.innerHTML = ''; // Clear loading text
+
+                // Loop through the newly sorted results
+                newestResults.forEach(track => {
+                    const highResImage = track.artworkUrl100.replace('100x100bb', '300x300bb');
+                    
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.onclick = () => playTrack(track.previewUrl, highResImage, track.trackName, track.artistName);
+
+                    // Extract the release year to display on the card so you can verify it works
+                    const releaseYear = new Date(track.releaseDate).getFullYear();
+
+                    card.innerHTML = `
+                        <img src="${highResImage}" alt="Album cover">
+                        <p class="title">${track.trackName}</p>
+                        <p class="artist">${track.artistName} • ${releaseYear}</p>
+                    `;
+
+                    resultsDiv.appendChild(card);
+                });
+
+            } catch (error) {
+                resultsDiv.innerHTML = '<p>Error loading music. Please try again.</p>';
+                console.error("API Error:", error);
+            }
+        }
+
+        // Update the bottom player and play the audio
+        function playTrack(previewUrl, imgUrl, title, artist) {
+            const player = document.getElementById('audioPlayer');
+            const npImage = document.getElementById('npImage');
+            
+            // Update the UI
+            npImage.src = imgUrl;
+            npImage.style.display = 'block'; 
+            document.getElementById('npTitle').innerText = title;
+            document.getElementById('npArtist').innerText = artist;
+
+            // Load and play the audio
+            player.src = previewUrl;
+            player.play();
+        }
+    </script>
+</body>
+</html>
